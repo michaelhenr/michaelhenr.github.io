@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coded Lilies</title>
+<meta name="claude:search" content="A generative art piece where lines of source code dissolve into thousands of fine strokes that bloom into pink stargazer-style lilies on a black background. Viewers watch the flowers grow out of the code, replay the animation, and open the source to copy it. It resembles creative-coding flower reels and particle art.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tender, quiet, a gift you could send instead of a bouquet
+   IDEA: a flower that grows out of its own source code
+   PICTURE: full-bleed canvas, code rows streak into furry stargazer lilies
+   COLOUR and TYPE: near-black night, crimson-magenta, pale pink fuzz, lime throat; Instrument Serif
+   LAYOUT: canvas fills the screen, caption floats on top, two small controls at the bottom */
+:root{color-scheme:dark;--bg:#050307;--ink:#f6e9f1;--soft:#b9a6b8;--acc:#e23c86}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font:16px/1.5 "Instrument Serif",Georgia,serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.cap{position:fixed;left:0;right:0;top:max(5vh,24px);text-align:center;pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity 1.6s ease,transform 1.6s ease;padding:0 16px}
+.cap.on{opacity:1;transform:none}
+@media (min-aspect-ratio:5/4){.cap{text-align:left;left:max(5vw,24px);right:auto;top:max(8vh,32px);max-width:30vw;padding:0}}
+.cap h1{margin:0;font-weight:400;font-size:clamp(32px,6vw,52px);line-height:1.05;text-wrap:balance;text-shadow:0 2px 18px #000}
+.cap p{margin:.25em 0 0;font-style:italic;font-size:clamp(20px,3.4vw,28px);color:var(--soft);text-shadow:0 2px 14px #000}
+.bar{position:fixed;left:50%;bottom:max(3vh,16px);transform:translateX(-50%);display:flex;gap:10px}
+.bar button,.pane button{font:15px/1 "JetBrains Mono",ui-monospace,monospace;color:var(--ink);background:rgba(20,12,22,.72);border:1px solid rgba(246,233,241,.22);border-radius:999px;min-height:44px;padding:0 20px;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.bar button:hover,.pane button:hover{border-color:var(--acc)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+</style>
+<canvas id="c" aria-label="Animated pink lilies drawn from thousands of fine strokes"></canvas>
+<div class="cap" id="cap"><h1>Who needs flowers?</h1><p>If you can code them.</p></div>
+<div class="bar"><button id="replay" type="button">Replay</button><button id="show" type="button">View code</button></div>
+
+<style>
+.pane{position:fixed;inset:0;background:rgba(5,3,7,.9);display:none;flex-direction:column;padding:max(3vh,16px) max(4vw,16px)}
+.pane.on{display:flex}
+.pane header{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.pane h2{margin:0;font-weight:400;font-size:28px}
+.pane .acts{display:flex;gap:8px}
+.pane pre{flex:1;margin:0;overflow:auto;background:#0d0810;border:1px solid rgba(246,233,241,.12);border-radius:12px;padding:16px;font:13px/1.55 "JetBrains Mono",ui-monospace,monospace;color:#d9c8dc;white-space:pre}
+</style>
+<div class="pane" id="pane" role="dialog" aria-modal="true" aria-labelledby="ph">
+  <header><h2 id="ph">The code behind the lilies</h2><div class="acts"><button id="copy" type="button">Copy</button><button id="close" type="button">Close</button></div></header>
+  <pre id="src"></pre>
+</div>
+
+<script id="art">
+{
+// ---------- setup ----------
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+const DW = 1000, DH = 1500;            // design space (portrait)
+let W, H, S, ox, oy, dpr;
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function fit() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  S = Math.min(W / DW * 1.1, H / DH);
+  ox = (W - DW * S) / 2; oy = (H - DH * S) / 2 + H * 0.03;
+}
+
+// seeded random so the bouquet is the same every time
+let seed = 20261207;
+const R = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = k => k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+
+// ---------- stroke store ----------
+const TX = [], TY = [], TA = [], TL = [], D = [], F = [], G = [];
+const groups = new Map();   // key -> {col, lw, min, layer, idx:[]}
+const TYPES = { fur: [2.6, .9], hair: [1.3, .6], spot: [3.4, 1.2], stem: [3.6, 1.1], stamen: [2.2, .8], anther: [4.4, 1.5] };
+
+function add(x, y, a, len, rgb, alpha, type, layer, delay, flower) {
+  const q = rgb.map(v => Math.round(clamp(v, 0, 255) / 12) * 12);
+  const col = `rgba(${q[0]},${q[1]},${q[2]},${alpha})`;
+  const key = layer + type + col;
+  if (!groups.has(key)) groups.set(key, { col, lw: TYPES[type][0], min: TYPES[type][1], layer, idx: [] });
+  const i = TX.length;
+  TX.push(x); TY.push(y); TA.push(a); TL.push(len); D.push(delay); F.push(flower);
+  groups.get(key).idx.push(i);
+}
+
+// flower-local -> design space (tilt squashes y for a 3/4 view)
+const T = (fl, x, y) => { y *= fl.tilt; const c = Math.cos(fl.rot), s = Math.sin(fl.rot); return [fl.x + x * c - y * s, fl.y + x * s + y * c]; };
+
+// ---------- one petal / leaf / bud ----------
+function petal(fl, a, L, Wd, curl, kind, fi, n) {
+  const ph = R() * 9;
+  const P = (u, v) => {
+    const w = Wd * Math.sin(Math.PI * u ** .7) * (1 - .22 * u) * (1 + .07 * Math.sin(u * 28 + ph));
+    const al = 10 + u * L, sd = v * w + curl * u * u * 34;
+    return T(fl, Math.cos(a) * al - Math.sin(a) * sd, Math.sin(a) * al + Math.cos(a) * sd);
+  };
+  const layer = kind === 'leaf' ? 0 : 1;
+  for (let k = 0; k < n; k++) {
+    const u = R() ** .85, v = R() * 2 - 1, av = Math.abs(v);
+    const [x, y] = P(u, v), [x2, y2] = P(u + .03, v);
+    const ang = Math.atan2(y2 - y, x2 - x) + (R() - .5) * .7;
+    let c, type = 'fur', len = 9 + R() * 9;
+    if (kind === 'lily') {
+      c = mix([190, 16, 82], [236, 60, 132], R());
+      if (u < .28) c = mix(c, [196, 214, 70], (1 - u / .28) ** 1.2);
+      if (av < .16 && u < .75 && R() < 1 - u) c = mix(c, [206, 226, 84], .85);
+      if (av > .78) c = mix(c, [252, 226, 244], ((av - .78) / .22) ** 1.5);
+      if (R() < .07 && u > .18 && u < .8 && av < .7) { c = [100, 4, 38]; type = 'spot'; len = 2.5; }
+    } else if (kind === 'bud') {
+      c = mix(mix([96, 160, 64], [214, 84, 146], u ** 1.6), [240, 210, 230], av > .8 ? .4 : 0);
+    } else {
+      c = mix([36, 104, 44], [92, 168, 66], R());
+      if (av < .08) c = mix(c, [150, 200, 100], .6);
+    }
+    add(x, y, ang, len, c, .86, type, layer, (kind === 'leaf' ? 1.1 : 1.5) + u * 1.1 + R() * .9, fi);
+  }
+  if (kind !== 'leaf') {     // fuzzy pale halo along both edges
+    const m = n * (kind === 'bud' ? .12 : .32);
+    for (let k = 0; k < m; k++) {
+      const u = .04 + R() * .94, sg = R() < .5 ? -1 : 1;
+      const [x, y] = P(u, sg), [x2, y2] = P(u, sg * 1.2);
+      const ang = Math.atan2(y2 - y, x2 - x) + (R() - .5) * .9;
+      const c = mix([248, 222, 246], [210, 190, 240], R());
+      add(x + Math.cos(ang) * 4, y + Math.sin(ang) * 4, ang, 8 + R() * 12, c, .7, 'hair', 2, 1.8 + u + R() * .9, fi);
+    }
+  }
+}
+
+// ---------- stamens and pistil ----------
+function stamens(fl, L, fi) {
+  for (let s = 0; s < 7; s++) {
+    const pist = s === 6, a = pist ? -Math.PI / 2 + .2 : s / 6 * Math.PI * 2 + R() * .5;
+    const len = L * (pist ? .62 : .5 + R() * .12), bend = (R() - .5) * .5;
+    let px, py;
+    for (let u = 0; u <= 1; u += .045) {
+      const al = u * len, b = a + bend * u;
+      [px, py] = T(fl, Math.cos(b) * al, Math.sin(b) * al - u * u * 40);
+      const [qx, qy] = T(fl, Math.cos(b) * (al + 6), Math.sin(b) * (al + 6) - (u + .03) ** 2 * 40);
+      add(px, py, Math.atan2(qy - py, qx - px), 8, mix([170, 206, 90], [214, 232, 130], R()), .9, 'stamen', 3, 3 + u * .6 + R() * .3, fi);
+    }
+    const tip = pist ? [118, 150, 60] : [176, 82, 26];
+    for (let k = 0; k < (pist ? 14 : 22); k++) {
+      const ang = a + Math.PI / 2 + (R() - .5) * .6;
+      add(px + (R() - .5) * 10, py + (R() - .5) * 10, ang, 4 + R() * 8, mix(tip, [120, 40, 10], R() * .5), .95, 'anther', 3, 3.6 + R() * .4, fi);
+    }
+  }
+}
+
+// ---------- stems ----------
+function stem(x0, y0, x1, y1, cxp, cyp, fi) {
+  for (let u = 0; u <= 1; u += .006) {
+    const p = (a, b, c) => (1 - u) ** 2 * a + 2 * (1 - u) * u * b + u * u * c;
+    const x = p(x0, cxp, x1), y = p(y0, cyp, y1);
+    const dx = 2 * (1 - u) * (cxp - x0) + 2 * u * (x1 - cxp), dy = 2 * (1 - u) * (cyp - y0) + 2 * u * (y1 - cyp);
+    const a = Math.atan2(dy, dx);
+    for (let o = -1; o <= 1; o++)
+      add(x - Math.sin(a) * o * 4, y + Math.cos(a) * o * 4, a + (R() - .5) * .2, 10, mix([44, 112, 46], [96, 160, 62], R()), .9, 'stem', 0, 1 + u * .8 + R() * .3, fi);
+  }
+}
+
+// ---------- the bouquet ----------
+const FL = [
+  { x: 320, y: 420, L: 255, Wd: 84, tilt: .74, rot: -.28 },
+  { x: 700, y: 650, L: 262, Wd: 86, tilt: .64, rot: .38 },
+  { x: 300, y: 1010, L: 235, Wd: 80, tilt: .56, rot: .18 }
+];
+const BASE = [530, 1520];
+FL.forEach((f, i) => stem(f.x + 10, f.y + 30, BASE[0], BASE[1], f.x + (BASE[0] - f.x) * .2, (f.y + BASE[1]) * .55, i));
+stem(800, 1060, BASE[0], BASE[1], 760, 1320, 3);
+petal({ x: 470, y: 1250, tilt: 1, rot: 0 }, -2.5, 230, 34, .6, 'leaf', -1, 520);
+petal({ x: 600, y: 1200, tilt: 1, rot: 0 }, -.75, 200, 30, -.5, 'leaf', -1, 460);
+petal({ x: 800, y: 1080, tilt: 1, rot: 0 }, -1.25, 230, 40, .3, 'bud', 3, 900);
+
+FL.forEach((f, i) => {
+  const order = [0, 1, 2, 3, 4, 5].map(k => f.rot + k * Math.PI / 3 + (R() - .5) * .3)
+    .sort((a, b) => Math.sin(a) - Math.sin(b));   // back petals first
+  order.forEach(a => petal(f, a, f.L * (.88 + R() * .2), f.Wd, (R() - .5) * 1.4, 'lily', i, 980));
+  stamens(f, f.L, i);
+});
+
+const N = TX.length, SX = new Float32Array(N), SY = new Float32Array(N);
+const G2 = [...groups.values()].sort((a, b) => a.layer - b.layer).map(g => ({ ...g, idx: Int32Array.from(g.idx) }));
+
+// ---------- the code rows the flowers grow out of ----------
+const src = document.getElementById('art').textContent.split('\n').map(l => l.replace(/\t/g, '  ')).filter(l => l.trim());
+const ROW = 18, TINTS = ['#8d8aa6', '#a184e0', '#6f8fd6', '#c58bb9', '#7f7a90'];
+function codeRows() { return Math.ceil(H / ROW) + 1; }
+
+let t0, capTimer;
+function start() {
+  fit();
+  const rows = codeRows();
+  for (let i = 0; i < N; i++) {
+    const r = Math.floor(R() * rows), line = src[r % src.length];
+    const sx = 16 + R() * Math.min(line.length * 7.2, W - 32), sy = 10 + r * ROW;
+    SX[i] = (sx - ox) / S; SY[i] = (sy - oy) / S;
+  }
+  t0 = performance.now() - (RM ? 60000 : 0);
+  const cap = document.getElementById('cap');
+  cap.classList.remove('on'); clearTimeout(capTimer);
+  capTimer = setTimeout(() => cap.classList.add('on'), RM ? 0 : 5600);
+  if (RM) frame(performance.now());
+}
+
+function drawCode(t) {
+  const a = clamp(t / .6) * (1 - clamp((t - 1.6) / 2.4));
+  if (a <= 0) return;
+  cx.font = '12px "JetBrains Mono", ui-monospace, monospace';
+  const rows = codeRows();
+  for (let r = 0; r < rows; r++) {
+    const drift = t > 1.3 ? -((t - 1.3) ** 2) * 26 * (1 + r % 3) : 0;
+    cx.globalAlpha = a * (.35 + .35 * ((r * 7) % 5) / 4);
+    cx.fillStyle = TINTS[r % TINTS.length];
+    cx.fillText(src[r % src.length], 16 + drift, 14 + r * ROW);
+  }
+  cx.globalAlpha = 1;
+}
+
+// ---------- render ----------
+const DUR = 1.7;
+function frame(now) {
+  const t = (now - t0) / 1000;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = '#050307'; cx.fillRect(0, 0, W, H);
+  if (t < 5) drawCode(t);
+  cx.setTransform(dpr * S, 0, 0, dpr * S, dpr * ox, dpr * oy);
+  cx.lineCap = 'round';
+  const sw = RM ? 0 : clamp((t - 5) / 2.5);
+  for (const g of G2) {
+    cx.strokeStyle = g.col;
+    cx.lineWidth = Math.max(g.lw, g.min / S);
+    cx.beginPath();
+    for (const i of g.idx) {
+      const k = (t - D[i]) / DUR;
+      if (k <= 0) continue;
+      let x, y, a, l;
+      if (k >= 1) {
+        const f = F[i], wob = f < 0 ? .4 : 1;
+        x = TX[i] + sw * Math.sin(t * .7 + f * 1.9) * 5 * wob;
+        y = TY[i] + sw * Math.cos(t * .55 + f * 1.3) * 3 * wob;
+        a = TA[i] + sw * Math.sin(t * 1.5 + i) * .12;
+        l = TL[i];
+      } else {
+        const e = ease(k);
+        x = SX[i] + (TX[i] - SX[i]) * e; y = SY[i] + (TY[i] - SY[i]) * e;
+        let da = TA[i] % (Math.PI * 2); if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
+        a = da * e; l = 26 / S * (1 - e) + TL[i] * e;
+      }
+      const hx = Math.cos(a) * l / 2, hy = Math.sin(a) * l / 2;
+      cx.moveTo(x - hx, y - hy); cx.lineTo(x + hx, y + hy);
+    }
+    cx.stroke();
+  }
+  if (!RM) requestAnimationFrame(frame);
+}
+
+addEventListener('resize', () => { fit(); if (RM) frame(performance.now()); });
+document.getElementById('replay').addEventListener('click', start);
+start();
+if (!RM) requestAnimationFrame(frame);
+
+// ---------- code viewer ----------
+const pane = document.getElementById('pane'), copyBtn = document.getElementById('copy');
+const code = document.getElementById('art').textContent.trim();
+document.getElementById('src').textContent = code;
+document.getElementById('show').addEventListener('click', () => { pane.classList.add('on'); document.getElementById('close').focus(); });
+document.getElementById('close').addEventListener('click', () => pane.classList.remove('on'));
+addEventListener('keydown', e => { if (e.key === 'Escape') pane.classList.remove('on'); });
+copyBtn.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(code); copyBtn.textContent = 'Copied'; }
+  catch { copyBtn.textContent = 'Select & copy'; }
+  setTimeout(() => copyBtn.textContent = 'Copy', 1800);
+});
+}
+</script>
+</body>
+</html>
